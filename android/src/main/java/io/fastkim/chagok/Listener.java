@@ -37,16 +37,77 @@ public class Listener extends NotificationListenerService {
             .put("payment",income?"transfer":"card").put("note",income?"급여 입금":"카드 승인");
     }
 
+
+    private static String field(String text,String label) {
+        Matcher m=Pattern.compile("(?m)^\\s*-?[ \\t]*"+label+"[ \\t]*[:：][ \\t]*([^\\r\\n]+)$").matcher(text);
+        if(!m.find()) return "";
+        String value=m.group(1).trim();
+        return m.find() ? "" : value;
+    }
+    static JSONObject shinhan(String text,long time,String pkg,java.util.Map<String,?> saved) throws Exception {
+        Matcher header=Pattern.compile("\\[신한체크(승인|취소)\\][^\\r\\n]*?\\((\\d{4})\\)").matcher(text);
+        if(!header.find() || text.contains("부분취소")) return null;
+        String action=header.group(1), last=header.group(2);
+        if(header.find()) return null;
+        String merchant=field(text,"가맹점명");
+        String when=field(text,action+"일시");
+        Matcher price=MONEY.matcher(field(text,action+"금액"));
+        if(!price.matches() || merchant.isEmpty() || merchant.length()>90 ||
+           !when.matches("\\d{2}/\\d{2} \\d{2}:\\d{2}")) return null;
+        long amount=Long.parseLong(price.group(1).replace(",",""));
+        if(amount>999999999999L) return null;
+        ZoneId zone=ZoneId.of("Asia/Seoul");
+        java.time.ZonedDateTime posted=Instant.ofEpochMilli(time).atZone(zone);
+        int year=posted.getYear();
+        if(when.startsWith("12/") && posted.getMonthValue()==1) year--;
+        java.time.LocalDateTime dt=java.time.LocalDateTime.parse(year+"-"+when.replace('/','-').replace(' ','T'));
+        long minute=dt.atZone(zone).toEpochSecond()/60;
+        if(Math.abs(minute-time/60000)>1440) return null;
+        String group=UUID.nameUUIDFromBytes((pkg+"|"+last+"|"+merchant+"|"+amount).getBytes(StandardCharsets.UTF_8)).toString();
+        String id=UUID.nameUUIDFromBytes((group+"|"+minute).getBytes(StandardCharsets.UTF_8)).toString();
+        if(action.equals("취소")) {
+            JSONObject match=null;
+            for(Object value:saved.values()) {
+                JSONObject candidate=new JSONObject((String)value);
+                if(!group.equals(candidate.optString("_group"))) continue;
+                long delta=minute-candidate.getLong("_minute");
+                if(delta<0 || delta>30) continue;
+                if(candidate.optLong("_cancelMinute",-1)==minute) return null;
+                if(candidate.optBoolean("cancelled")) continue;
+                if(match!=null) return null;
+                match=candidate;
+            }
+            return match==null ? null : match.put("cancelled",true).put("_cancelMinute",minute);
+        }
+        if(saved.containsKey(id)) return null;
+        String cat=merchant.matches(".*(커피|카페|스타벅스).*")?"cafe":
+            merchant.matches(".*(주유|택시|철도).*")?"transport":
+            merchant.matches(".*(쇼핑|마트|쿠팡).*")?"shopping":"other";
+        return new JSONObject().put("id",id).put("date",dt.toLocalDate().toString()).put("type","expense")
+            .put("amount",amount).put("payment","card").put("category",cat)
+            .put("note",merchant+" · "+when.substring(6)).put("_group",group).put("_minute",minute);
+    }
+    static JSONObject clean(JSONObject row) {
+        row.remove("_group"); row.remove("_minute"); row.remove("_cancelMinute");
+        return row;
+    }
+
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         if(!getSharedPreferences("apps",0).getBoolean(sbn.getPackageName(),false)) return;
         Notification n=sbn.getNotification();
         if ((n.flags & (Notification.FLAG_GROUP_SUMMARY|Notification.FLAG_ONGOING_EVENT))!=0) return;
         CharSequence body=n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
-        if(body==null) body=n.extras.getCharSequence(Notification.EXTRA_TEXT);
+        if(body==null) {
+            CharSequence[] lines=n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+            body=lines==null? n.extras.getCharSequence(Notification.EXTRA_TEXT):String.join("\n",lines);
+        }
         if(body==null) return;
         String title=String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE,""));
         try {
-            JSONObject row=parse(title+"\n"+body,sbn.getPostTime(),sbn.getKey());
+            String text=title+"\n"+body;
+            JSONObject row=text.contains("[신한체크")
+                ? shinhan(text,sbn.getPostTime(),sbn.getPackageName(),getSharedPreferences("rows",0).getAll())
+                : parse(text,sbn.getPostTime(),sbn.getKey());
             if(row!=null) {
                 getSharedPreferences("rows",0).edit().putString(row.getString("id"),row.toString()).apply();
                 Upload.enqueue(this);

@@ -26,7 +26,7 @@ public class Main extends Activity {
         page.addView(view);
         setContentView(page);
         TextView help=new TextView(this);
-        help.setText("차곡 · 거래 알림 기록\n\n알림 접근 권한은 다른 앱의 알림도 볼 수 있는 권한입니다. 아래에서 선택한 은행과 카드 앱만 처리합니다. 알림 원문은 보관하지 않으며 추출한 금액과 분류는 이 휴대폰에 저장됩니다. 연결하면 거래일·금액·분류·유형과 기록 ID 등을 Supabase로 전송합니다.\n카드 승인과 급여 입금만 지원합니다. 같은 결제에 대해 한 앱만 선택하세요.");
+        help.setText("차곡 · 거래 알림 기록\n\n알림 접근 권한은 다른 앱의 알림도 볼 수 있는 권한입니다. 아래에서 선택한 은행과 카드 앱만 처리합니다. 알림 원문은 보관하지 않으며 추출한 금액과 분류는 이 휴대폰에 저장됩니다. 연결하면 거래일·금액·분류·유형·기록 ID와 신한체크 가맹점명·시각·취소 여부를 Supabase로 전송합니다.\n신한체크 전액 취소는 30분 내 일치하는 승인이 한 건이면 반영합니다. 같은 결제에 대해 한 앱만 선택하세요.");
         view.addView(help);
         EditText key=new EditText(this);
         key.setHint("선택 · 차곡 기기 연결 코드");
@@ -91,7 +91,10 @@ public class Main extends Activity {
         if(code!=1 || result!=RESULT_OK || data==null || data.getData()==null) return;
         try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")) {
             JSONArray rows=new JSONArray();
-            for(Object value:getSharedPreferences("rows",0).getAll().values()) rows.put(new JSONObject((String)value));
+            for(Object value:getSharedPreferences("rows",0).getAll().values()) {
+                JSONObject row=Listener.clean(new JSONObject((String)value));
+                if(!row.optBoolean("cancelled")) rows.put(row);
+            }
             JSONObject backup=new JSONObject().put("version",1).put("entries",rows);
             out.write(backup.toString().getBytes(StandardCharsets.UTF_8));
             show("저장했어요. 차곡 데이터 관리에서 가져오세요.");

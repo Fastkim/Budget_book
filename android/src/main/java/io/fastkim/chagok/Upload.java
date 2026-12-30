@@ -23,9 +23,11 @@ public class Upload extends JobService {
                 String key=settings.getString("key","");
                 for(java.util.Map.Entry<String,?> row:getSharedPreferences("rows",0).getAll().entrySet()) {
                     if(worker!=Thread.currentThread() || key.isEmpty() || !key.equals(settings.getString("key",""))) break;
-                    if(sent.getBoolean(row.getKey(),false)) continue;
-                    int status=post(key,new JSONObject((String)row.getValue()));
-                    if(status>=200 && status<300) sent.edit().putBoolean(row.getKey(),true).apply();
+                    JSONObject payload=Listener.clean(new JSONObject((String)row.getValue()));
+                    boolean cancelled=payload.optBoolean("cancelled");
+                    if(sent.contains(row.getKey()) && sent.getBoolean(row.getKey(),false)==!cancelled) continue;
+                    int status=post(key,payload);
+                    if(status>=200 && status<300) sent.edit().putBoolean(row.getKey(),!cancelled).apply();
                     else {
                         retry=status>=500 || status==429;
                         settings.edit().putString("status","전송 오류 "+status+" · 연결 코드를 확인하세요.").apply();
