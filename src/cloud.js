@@ -46,7 +46,7 @@ export async function callback() {
 }
 export async function saveBook(entries) {
   if (!token) throw Error('로그인이 필요해요.');
-  const rows = await request(path+'&revision=eq.'+revision,'PATCH',{entries},token);
+  const rows = await request('/rest/v1/chagok_books?select=revision&revision=eq.'+revision,'PATCH',{entries},token);
   if (!rows.length) throw Error('다른 기기에서 변경됐어요. 데이터 관리에서 새로 불러온 뒤 다시 시도하세요.');
   revision=rows[0].revision;
 }

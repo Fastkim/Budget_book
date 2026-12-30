@@ -13,7 +13,7 @@ import org.json.*;
 
 public class Main extends Activity {
     TextView count;
-    LinearLayout apps;
+    LinearLayout apps, pending;
 
     void show(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
     @Override public void onCreate(Bundle state) {
@@ -26,7 +26,7 @@ public class Main extends Activity {
         page.addView(view);
         setContentView(page);
         TextView help=new TextView(this);
-        help.setText("차곡 · 거래 알림 기록\n\n알림 접근 권한은 다른 앱의 알림도 볼 수 있는 권한입니다. 아래에서 선택한 은행과 카드 앱만 처리합니다. 알림 원문은 보관하지 않으며 추출한 금액과 분류는 이 휴대폰에 저장됩니다. 연결하면 거래일·금액·분류·유형·기록 ID와 신한체크 가맹점명·시각·취소 여부를 Supabase로 전송합니다.\n신한체크 전액 취소는 30분 내 일치하는 승인이 한 건이면 반영합니다. 같은 결제에 대해 한 앱만 선택하세요.");
+        help.setText("차곡 · 거래 알림 기록\n\n알림 접근 권한은 다른 앱의 알림도 볼 수 있는 권한입니다. 아래에서 선택한 은행과 카드 앱만 처리합니다. 알림 원문은 보관하지 않으며 추출한 금액과 분류는 이 휴대폰에 저장됩니다. 연결하면 거래일·금액·분류·유형·기록 ID와 신한체크 가맹점명·시각·취소 여부를 Supabase로 전송합니다.\n신한체크 전액 취소는 30분 내 일치하는 승인이 한 건이면 반영합니다. 슈퍼SOL은 급여가 명시된 입금만 자동 기록해요. 다른 입출금은 아래에서 확인하세요.");
         view.addView(help);
         EditText key=new EditText(this);
         key.setHint("선택 · 차곡 기기 연결 코드");
@@ -57,6 +57,9 @@ public class Main extends Activity {
         view.addView(grant);
         count=new TextView(this);
         view.addView(count);
+        pending=new LinearLayout(this);
+        pending.setOrientation(LinearLayout.VERTICAL);
+        view.addView(pending);
         Button export=new Button(this);
         export.setText("기록을 차곡 JSON으로 저장");
         export.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -81,10 +84,52 @@ public class Main extends Activity {
             apps.addView(item);
         }
     }
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(prefs,name)->refresh();
+    private void refresh() {
+        SharedPreferences review=getSharedPreferences("review",0);
+        SharedPreferences rows=getSharedPreferences("rows",0);
+        Map<String,?> records=rows.getAll();
+        pending.removeAllViews();
+        int total=0;
+        for(Map.Entry<String,?> entry:review.getAll().entrySet()) {
+            String id=entry.getKey();
+            if(records.containsKey(id) || "skip".equals(entry.getValue())) continue;
+            try {
+                JSONObject bank=new JSONObject((String)entry.getValue());
+                boolean card=Listener.possibleCard(bank,records);
+                boolean income=bank.getString("type").equals("income");
+                String summary=bank.getString("date")+" "+bank.getString("_clock")+" · "+
+                    String.format(Locale.KOREA,"%,d원",bank.getLong("amount"))+(income?" 입금":" 출금");
+                String warning=card?"카드 승인 또는 취소와 겹칠 수 있어요.":"본인 계좌 이체와 카드대금은 제외하세요.";
+                Button button=new Button(this);
+                button.setText(summary+" · 확인하기\n"+warning);
+                button.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+                    .setTitle(summary).setMessage(warning+"\n제외하면 가계부와 백업에 포함되지 않아요.")
+                    .setNegativeButton("나중에",null)
+                    .setNeutralButton("합계에서 제외",(dialog,i)->review.edit().putString(id,"skip").apply())
+                    .setPositiveButton(income?"기타 수입 기록":"기타 지출 기록",(dialog,i)->{
+                        rows.edit().putString(id,Listener.clean(bank).toString()).apply();
+                        review.edit().remove(id).apply();
+                        Upload.enqueue(this);
+                    }).show());
+                pending.addView(button);
+                total++;
+            } catch(org.json.JSONException ignored) { show("확인할 내역을 읽지 못했어요."); }
+            catch(Exception ignored) { show("거래 비교에 실패했어요."); }
+        }
+        count.setText("확인 대기 "+total+"건 · 저장 "+records.size()+"건 · 전송 "+getSharedPreferences("sent",0).getAll().size()+"건 "+getSharedPreferences("device",0).getString("status",""));
+    }
+    @Override protected void onPause() {
+        for(String name:new String[]{"review","rows","sent","device"})
+            getSharedPreferences(name,0).unregisterOnSharedPreferenceChangeListener(listener);
+        super.onPause();
+    }
     @Override protected void onResume() {
         super.onResume();
         Upload.enqueue(this);
-        count.setText("저장 "+getSharedPreferences("rows",0).getAll().size()+"건 · 전송 "+getSharedPreferences("sent",0).getAll().size()+"건 "+getSharedPreferences("device",0).getString("status",""));
+        for(String name:new String[]{"review","rows","sent","device"})
+            getSharedPreferences(name,0).registerOnSharedPreferenceChangeListener(listener);
+        refresh();
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);

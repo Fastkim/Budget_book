@@ -87,8 +87,46 @@ public class Listener extends NotificationListenerService {
             .put("amount",amount).put("payment","card").put("category",cat)
             .put("note",merchant+" · "+when.substring(6)).put("_group",group).put("_minute",minute);
     }
+
+    // Parse only the selected banking app's structured transfer alert.
+    static JSONObject bank(String text,long time,String pkg) throws Exception {
+        String normalized=text.trim().replaceAll("\\s+"," ");
+        Matcher m=Pattern.compile("^(입금|출금) ([0-9,]+) *원 (.{1,80}?) 입출금\\((\\d{4})\\) (\\d{2}\\.\\d{2} \\d{2}:\\d{2})$").matcher(normalized);
+        if(!m.matches() || !MONEY.matcher(m.group(2)+"원").matches()) return null;
+        long amount=Long.parseLong(m.group(2).replace(",",""));
+        if(amount>999999999999L) return null;
+        String label=m.group(3);
+        if(label.matches(".*(OTP|비밀번호|인증번호|예정|실패|거절|광고).*")) return null;
+        boolean income=m.group(1).equals("입금");
+        boolean salary=income && label.matches("(?:[0-9]{1,2}월 *)?(?:월급|급여|급여이체|급여입금|월급입금)");
+        String when=m.group(5);
+        ZoneId zone=ZoneId.of("Asia/Seoul");
+        java.time.ZonedDateTime posted=Instant.ofEpochMilli(time).atZone(zone);
+        int year=posted.getYear()-(when.startsWith("12.") && posted.getMonthValue()==1?1:0);
+        java.time.LocalDateTime dt=java.time.LocalDateTime.parse(year+"-"+when.replace('.','-').replace(' ','T'));
+        long minute=dt.atZone(zone).toEpochSecond()/60;
+        if(Math.abs(minute-time/60000)>1440) return null;
+        String id=UUID.nameUUIDFromBytes((pkg+"|"+year+"|"+normalized).getBytes(StandardCharsets.UTF_8)).toString();
+        return new JSONObject().put("id",id).put("date",dt.toLocalDate().toString())
+            .put("type",income?"income":"expense").put("amount",amount)
+            .put("category",salary?"salary":income?"other-income":"other")
+            .put("payment","transfer").put("note",salary?"급여 입금":income?"계좌 입금":"계좌 출금")
+            .put("_minute",minute).put("_clock",when.substring(6));
+    }
+
+    static boolean possibleCard(JSONObject bank,java.util.Map<String,?> rows) throws Exception {
+        boolean deposit=bank.getString("type").equals("income");
+        for(Object raw:rows.values()) {
+            JSONObject card=new JSONObject((String)raw);
+            if(!card.has("_group") || card.getLong("amount")!=bank.getLong("amount")) continue;
+            String key=deposit?"_cancelMinute":"_minute";
+            if(card.has(key) && Math.abs(bank.getLong("_minute")-card.getLong(key))<=3) return true;
+        }
+        return false;
+    }
+
     static JSONObject clean(JSONObject row) {
-        row.remove("_group"); row.remove("_minute"); row.remove("_cancelMinute");
+        row.remove("_clock"); row.remove("_group"); row.remove("_minute"); row.remove("_cancelMinute");
         return row;
     }
 
@@ -105,6 +143,19 @@ public class Listener extends NotificationListenerService {
         String title=String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE,""));
         try {
             String text=title+"\n"+body;
+            if(title.trim().equals("입금") || title.trim().equals("출금") || text.contains("입출금(")) {
+                JSONObject bankRow=bank(text,sbn.getPostTime(),sbn.getPackageName());
+                if(bankRow==null) return;
+                String id=bankRow.getString("id");
+                android.content.SharedPreferences rows=getSharedPreferences("rows",0);
+                android.content.SharedPreferences review=getSharedPreferences("review",0);
+                if(rows.contains(id)||review.contains(id)) return;
+                if(bankRow.getString("category").equals("salary")) {
+                    rows.edit().putString(id,clean(bankRow).toString()).apply();
+                    Upload.enqueue(this);
+                } else review.edit().putString(id,bankRow.toString()).apply();
+                return;
+            }
             JSONObject row=text.contains("[신한체크")
                 ? shinhan(text,sbn.getPostTime(),sbn.getPackageName(),getSharedPreferences("rows",0).getAll())
                 : parse(text,sbn.getPostTime(),sbn.getKey());

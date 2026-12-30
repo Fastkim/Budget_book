@@ -15,6 +15,7 @@ test('PKCE login, owner lookup, conditional update and conflict',async()=>{
  assert.equal(cloud.connected(),true);
  await cloud.saveBook([]);
  assert.match(calls[2][0],/revision=eq.2$/);
+ assert.equal(new URL(calls[2][0]).searchParams.get('select'),'revision');
  assert.equal(calls[2][1].headers.Authorization,'Bearer test');
  await assert.rejects(cloud.saveBook([]),/다른 기기/);
  assert.match(calls[3][0],/revision=eq.3$/);
