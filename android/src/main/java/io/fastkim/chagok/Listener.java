@@ -47,7 +47,10 @@ public class Listener extends NotificationListenerService {
         String title=String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE,""));
         try {
             JSONObject row=parse(title+"\n"+body,sbn.getPostTime(),sbn.getKey());
-            if(row!=null) getSharedPreferences("rows",0).edit().putString(row.getString("id"),row.toString()).apply();
+            if(row!=null) {
+                getSharedPreferences("rows",0).edit().putString(row.getString("id"),row.toString()).apply();
+                Upload.enqueue(this);
+            }
         } catch(Exception ignored) { /* Never log financial notification text. */ }
     }
 }

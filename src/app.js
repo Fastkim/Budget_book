@@ -187,6 +187,11 @@ function dataPage() {
   <section class="panel demo-panel"><div><h2>개인 클라우드</h2>
   <p>${cloud.connected()?'저장 시 서버에 반영돼요. 다른 기기의 변경은 새로 불러오세요. 새로고침하면 로그인이 풀려요.':'이 기기 기록은 자동 전송되지 않아요. 옮기려면 JSON으로 내보낸 뒤 로그인해서 가져오세요.'}</p></div>
   ${cloud.connected()?'<button class="button secondary" data-action="reload-cloud">새로 불러오기</button><button class="button secondary" data-action="logout">로그아웃</button>':'<button class="button primary" data-action="login">Google로 로그인</button>'}</section>
+  ${cloud.connected()?`<section class="panel demo-panel"><div><h2>갤럭시 자동 기록</h2>
+    <p>코드를 발급하면 이전 기기 연결이 해제돼요. 코드는 90일 동안 새 거래만 추가할 수 있어요. 본인 휴대폰에만 입력하세요.</p>
+    <label hidden id="device-label">기기 연결 코드 <input id="device-secret" type="text" readonly autocomplete="off"></label></div>
+    <button class="button secondary" data-action="pair">연결 코드 발급</button>
+    <button class="button secondary" data-action="unpair">연결 해제</button></section>`:''}
   <div class="data-grid"><section class="panel storage-panel"><span class="data-feature-icon">${icon('lock')}</span><h2>나만의 가계부</h2><p>${cloud.connected()?'로그인한 계정의 개인 기록이에요.':'지금은 이 브라우저에만 저장해요.'}</p><div class="storage-facts"><div><span>저장된 나의 기록</span><strong>${entries.length}건</strong></div><div><span>저장 방식</span><strong>${cloud.connected()?'Supabase':'브라우저 저장소'}</strong></div><div><span>다른 기기에서 보기</span><strong>${cloud.connected()?'로그인 후 불러오기':'백업 파일 필요'}</strong></div></div><div class="soft-note">${icon('info')}<span>${cloud.connected()?'':'브라우저 데이터를 지우면 기록도 사라져요.'} 주기적으로 JSON 백업을 내려받아 주세요. 다른 기기에서는 백업 파일을 가져오면 이어서 쓸 수 있어요.</span></div></section><section class="panel backup-panel"><div class="panel-heading"><div><h2>기록 백업과 복원</h2><p>내 기록을 오래 간직하는 방법</p></div>${icon('download', 'muted')}</div><div class="data-action"><span class="data-action-icon">${icon('download')}</span><div><h3>전체 기록 백업</h3><p>모든 수입·지출을 JSON 파일로 보관해요.</p></div><button class="button secondary small" data-action="export-json">내보내기</button></div><div class="data-action"><span class="data-action-icon">${icon('upload')}</span><div><h3>백업 파일 가져오기</h3><p>파일을 확인한 뒤 현재 기록에 합쳐요.</p></div><button class="button secondary small" data-action="import">가져오기</button></div><div class="data-action"><span class="data-action-icon">${icon('list')}</span><div><h3>스프레드시트로 보기</h3><p>전체 기록을 CSV 파일로 내려받아요.</p></div><button class="button secondary small" data-action="export-all-csv">CSV 저장</button></div><input class="sr-only" type="file" id="import-file" accept=".json,application/json" tabindex="-1"><div class="backup-note">백업 파일에는 금액과 메모가 담겨요. 나만 접근할 수 있는 곳에 보관해 주세요.</div></section></div><section class="panel demo-panel"><div><h2>차곡이 처음이라면</h2><p>예시 기록으로 화면을 둘러보세요. 내 기록에는 영향을 주지 않아요.</p></div><button class="button secondary" data-action="toggle-demo">${icon(demo ? 'close' : 'sparkle')}${demo ? '내 기록으로 돌아가기' : '예시 둘러보기'}</button></section>`;
 }
 
@@ -254,10 +259,16 @@ document.addEventListener('click', async event => {
   if (!button || button.disabled) return;
   const { action, value, id } = button.dataset;
   if (busy) return;
-  if (['login','logout','reload-cloud'].includes(action)) {
+  if (['login','logout','reload-cloud','pair','unpair'].includes(action)) {
     busy=true;
     document.querySelector('#app').inert=true;
     try {
+      if(action==='pair'||action==='unpair') {
+        const code=await cloud.pair(action==='pair');
+        document.querySelector('#device-label').hidden=!code;
+        document.querySelector('#device-secret').value=code;
+        toast(code?'연결 코드를 발급했어요. 화면을 나가면 사라져요.':'연결을 해제했어요.');
+      }
       if(action==='login') await cloud.signIn();
       if(action==='logout') { try { await cloud.logout(); } finally { location.reload(); } }
       if(action==='reload-cloud') { entries=await cloud.readBook(); render(); toast('클라우드 기록을 불러왔어요.'); }

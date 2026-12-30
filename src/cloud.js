@@ -55,3 +55,10 @@ export async function logout() {
   token=null;
   await request('/auth/v1/logout?scope=local','POST',undefined,access);
 }
+
+export async function pair(enable) {
+  if (!token) throw Error('로그인이 필요해요.');
+  const secret=enable ? base64(crypto.getRandomValues(new Uint8Array(32))) : '';
+  await request('/rest/v1/rpc/chagok_pair','POST',{secret},token);
+  return secret;
+}
