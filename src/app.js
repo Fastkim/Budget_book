@@ -1,3 +1,5 @@
+import * as cloud from './cloud.js';
+let busy=false;
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENTS, localDate, normalizeEntry, parseAmount, summarize, getDemoEntries, safeParseBackup } from './ledger.js?v=purple';
 import { icon } from './icons.js';
 
@@ -29,12 +31,17 @@ let pendingImport = null;
 const currentEntries = () => demo ? demoEntries : entries;
 const currentSummary = () => summarize(currentEntries(), state.mode === 'year' ? state.period.slice(0, 4) : state.period, state.mode);
 
-function persist(nextEntries) {
+async function persist(nextEntries) {
   if (storageError) throw new Error('기존 데이터 보호를 위해 저장이 중지되어 있어요. 데이터 관리에서 백업을 먼저 복구해 주세요.');
   const validated = safeParseBackup(JSON.stringify({ version: 1, entries: nextEntries }));
-  localStorage.setItem(DATA_KEY, JSON.stringify(validated));
+  if (cloud.connected()) {
+    if (busy) throw Error('저장 중이에요.');
+    busy=true;
+    try { await cloud.saveBook(validated.entries); } finally { busy=false; }
+  } else localStorage.setItem(DATA_KEY, JSON.stringify(validated));
   entries = validated.entries;
   demo = false;
+  if (cloud.connected()) return;
   try { localStorage.setItem(DEMO_KEY, 'true'); } catch { /* Records were already safely saved. */ }
 }
 
@@ -56,7 +63,7 @@ function sidebar() {
     <div class="nav-label">MY WORKSPACE</div>
     <nav>${navItems.map(([id, glyph, label]) => `<a href="#${id}" class="nav-item ${state.page === id ? 'active' : ''}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span>${state.page === id ? '<span class="nav-dot"></span>' : ''}</a>`).join('')}</nav>
     <div class="sidebar-note"><div class="plant-illustration"><svg viewBox="0 0 160 100" fill="none" aria-hidden="true"><path d="M78 87V30m0 35C47 64 43 44 46 39c19-2 32 11 32 26Zm1-15c-3-22 11-35 27-36 4 19-8 35-27 36Zm0-16C60 33 52 19 56 9c17 0 25 11 23 25Zm1 39c22 1 35-10 37-24-20-5-35 6-37 24Z" stroke="currentColor" stroke-width="1.5"/><path d="m64 82 3 16h25l3-16H64Z" fill="currentColor" opacity=".15" stroke="currentColor" stroke-width="1.5"/></svg></div><p>작은 기록이 모여<br>더 단단한 일상이 돼요.</p><span>ONE DAY AT A TIME</span></div>
-    <div class="sidebar-bottom">${icon('lock')}<span>나의 기록은 이 기기에</span><span class="status-dot"></span></div>
+    <div class="sidebar-bottom">${icon('lock')}<span>${cloud.connected()?'개인 클라우드':'나의 기록은 이 기기에'}</span><span class="status-dot"></span></div>
   </aside>`;
 }
 
@@ -176,13 +183,17 @@ function statisticsPage() {
 }
 
 function dataPage() {
-  return `<div class="page-intro"><div><div class="eyebrow">YOUR RECORDS, IN YOUR HANDS</div><h1>소중한 기록, <span>안전하게.</span></h1><p>나의 기록을 보관하고 다른 기기로 옮길 수 있어요.</p></div></div>${demoBanner()}<div class="data-grid"><section class="panel storage-panel"><span class="data-feature-icon">${icon('lock')}</span><h2>나만의 가계부</h2><p>기록은 지금 사용하는 브라우저에 저장돼요.<br>입력한 내역이 GitHub나 외부 서버로 전송되지 않아요.</p><div class="storage-facts"><div><span>저장된 나의 기록</span><strong>${entries.length}건</strong></div><div><span>저장 방식</span><strong>이 브라우저의 로컬 저장소</strong></div><div><span>자동 기기 동기화</span><strong>지원하지 않음</strong></div></div><div class="soft-note">${icon('info')}<span>브라우저 데이터를 지우면 기록도 사라져요. 주기적으로 JSON 백업을 내려받아 주세요. 다른 기기에서는 백업 파일을 가져오면 이어서 쓸 수 있어요.</span></div></section><section class="panel backup-panel"><div class="panel-heading"><div><h2>기록 백업과 복원</h2><p>내 기록을 오래 간직하는 방법</p></div>${icon('download', 'muted')}</div><div class="data-action"><span class="data-action-icon">${icon('download')}</span><div><h3>전체 기록 백업</h3><p>모든 수입·지출을 JSON 파일로 보관해요.</p></div><button class="button secondary small" data-action="export-json">내보내기</button></div><div class="data-action"><span class="data-action-icon">${icon('upload')}</span><div><h3>백업 파일 가져오기</h3><p>파일을 확인한 뒤 현재 기록에 합쳐요.</p></div><button class="button secondary small" data-action="import">가져오기</button></div><div class="data-action"><span class="data-action-icon">${icon('list')}</span><div><h3>스프레드시트로 보기</h3><p>전체 기록을 CSV 파일로 내려받아요.</p></div><button class="button secondary small" data-action="export-all-csv">CSV 저장</button></div><input class="sr-only" type="file" id="import-file" accept=".json,application/json" tabindex="-1"><div class="backup-note">백업 파일에는 금액과 메모가 담겨요. 나만 접근할 수 있는 곳에 보관해 주세요.</div></section></div><section class="panel demo-panel"><div><h2>차곡이 처음이라면</h2><p>예시 기록으로 화면을 둘러보세요. 내 기록에는 영향을 주지 않아요.</p></div><button class="button secondary" data-action="toggle-demo">${icon(demo ? 'close' : 'sparkle')}${demo ? '내 기록으로 돌아가기' : '예시 둘러보기'}</button></section>`;
+  return `<div class="page-intro"><div><div class="eyebrow">YOUR RECORDS, IN YOUR HANDS</div><h1>소중한 기록, <span>안전하게.</span></h1><p>나의 기록을 보관하고 다른 기기로 옮길 수 있어요.</p></div></div>${demoBanner()}
+  <section class="panel demo-panel"><div><h2>개인 클라우드</h2>
+  <p>${cloud.connected()?'저장 시 서버에 반영돼요. 다른 기기의 변경은 새로 불러오세요. 새로고침하면 로그인이 풀려요.':'이 기기 기록은 자동 전송되지 않아요. 옮기려면 JSON으로 내보낸 뒤 로그인해서 가져오세요.'}</p></div>
+  ${cloud.connected()?'<button class="button secondary" data-action="reload-cloud">새로 불러오기</button><button class="button secondary" data-action="logout">로그아웃</button>':'<button class="button primary" data-action="login">Google로 로그인</button>'}</section>
+  <div class="data-grid"><section class="panel storage-panel"><span class="data-feature-icon">${icon('lock')}</span><h2>나만의 가계부</h2><p>${cloud.connected()?'로그인한 계정의 개인 기록이에요.':'지금은 이 브라우저에만 저장해요.'}</p><div class="storage-facts"><div><span>저장된 나의 기록</span><strong>${entries.length}건</strong></div><div><span>저장 방식</span><strong>${cloud.connected()?'Supabase':'브라우저 저장소'}</strong></div><div><span>다른 기기에서 보기</span><strong>${cloud.connected()?'로그인 후 불러오기':'백업 파일 필요'}</strong></div></div><div class="soft-note">${icon('info')}<span>${cloud.connected()?'':'브라우저 데이터를 지우면 기록도 사라져요.'} 주기적으로 JSON 백업을 내려받아 주세요. 다른 기기에서는 백업 파일을 가져오면 이어서 쓸 수 있어요.</span></div></section><section class="panel backup-panel"><div class="panel-heading"><div><h2>기록 백업과 복원</h2><p>내 기록을 오래 간직하는 방법</p></div>${icon('download', 'muted')}</div><div class="data-action"><span class="data-action-icon">${icon('download')}</span><div><h3>전체 기록 백업</h3><p>모든 수입·지출을 JSON 파일로 보관해요.</p></div><button class="button secondary small" data-action="export-json">내보내기</button></div><div class="data-action"><span class="data-action-icon">${icon('upload')}</span><div><h3>백업 파일 가져오기</h3><p>파일을 확인한 뒤 현재 기록에 합쳐요.</p></div><button class="button secondary small" data-action="import">가져오기</button></div><div class="data-action"><span class="data-action-icon">${icon('list')}</span><div><h3>스프레드시트로 보기</h3><p>전체 기록을 CSV 파일로 내려받아요.</p></div><button class="button secondary small" data-action="export-all-csv">CSV 저장</button></div><input class="sr-only" type="file" id="import-file" accept=".json,application/json" tabindex="-1"><div class="backup-note">백업 파일에는 금액과 메모가 담겨요. 나만 접근할 수 있는 곳에 보관해 주세요.</div></section></div><section class="panel demo-panel"><div><h2>차곡이 처음이라면</h2><p>예시 기록으로 화면을 둘러보세요. 내 기록에는 영향을 주지 않아요.</p></div><button class="button secondary" data-action="toggle-demo">${icon(demo ? 'close' : 'sparkle')}${demo ? '내 기록으로 돌아가기' : '예시 둘러보기'}</button></section>`;
 }
 
 function render() {
   const page = navItems.find(item => item[0] === state.page) || navItems[0];
   document.title = `${page[2]} · 차곡`;
-  document.querySelector('#app').innerHTML = `${sidebar()}<div class="workspace"><header class="topbar"><div class="topbar-breadcrumb"><span class="mobile-logo">차곡</span><span class="desktop-crumb">나의 가계부</span><span class="breadcrumb-slash">/</span><span>${page[2]}</span></div><div class="topbar-actions"><span class="save-status">${icon('check')}이 기기에 저장${demo ? ' · 예시 모드' : ''}</span><button class="button primary" data-action="add">${icon('plus')}<span>내역 추가</span></button></div></header><main id="main-content" tabindex="-1">${state.page === 'transactions' ? transactionsPage() : state.page === 'statistics' ? statisticsPage() : state.page === 'data' ? dataPage() : dashboard()}<footer class="main-footer"><span>차곡 <i>·</i> 오늘의 기록이 내일의 여유로.</span><span>MADE FOR YOUR EVERYDAY</span></footer></main></div>`;
+  document.querySelector('#app').innerHTML = `${sidebar()}<div class="workspace"><header class="topbar"><div class="topbar-breadcrumb"><span class="mobile-logo">차곡</span><span class="desktop-crumb">나의 가계부</span><span class="breadcrumb-slash">/</span><span>${page[2]}</span></div><div class="topbar-actions"><span class="save-status">${icon('check')}${cloud.connected()?'클라우드에 저장':'이 기기에 저장'}${demo ? ' · 예시 모드' : ''}</span><button class="button primary" data-action="add">${icon('plus')}<span>내역 추가</span></button></div></header><main id="main-content" tabindex="-1">${state.page === 'transactions' ? transactionsPage() : state.page === 'statistics' ? statisticsPage() : state.page === 'data' ? dataPage() : dashboard()}<footer class="main-footer"><span>차곡 <i>·</i> 오늘의 기록이 내일의 여유로.</span><span>MADE FOR YOUR EVERYDAY</span></footer></main></div>`;
 }
 
 function setPage(page) {
@@ -238,10 +249,22 @@ function exportCSV(all = false) {
   toast(`${demo ? '예시 ' : ''}기록을 CSV로 내보냈어요.`);
 }
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if (!button || button.disabled) return;
   const { action, value, id } = button.dataset;
+  if (busy) return;
+  if (['login','logout','reload-cloud'].includes(action)) {
+    busy=true;
+    document.querySelector('#app').inert=true;
+    try {
+      if(action==='login') await cloud.signIn();
+      if(action==='logout') { try { await cloud.logout(); } finally { location.reload(); } }
+      if(action==='reload-cloud') { entries=await cloud.readBook(); render(); toast('클라우드 기록을 불러왔어요.'); }
+    } catch(error) { toast(error.message); }
+    finally { busy=false; document.querySelector('#app').inert=false; }
+    return;
+  }
   if (action === 'add') return entryModal();
   if (action === 'edit') return entryModal(id);
   if (action === 'close-modal') return closeModal();
@@ -288,7 +311,7 @@ document.addEventListener('click', event => {
       const next = [...byId.values()];
       const originalError = storageError;
       storageError = '';
-      try { persist(next); } catch (error) { storageError = originalError; throw error; }
+      try { await persist(next); } catch (error) { storageError = originalError; throw error; }
       renderAfterModal(); toast('백업 기록을 가져왔어요.');
     } catch (error) { document.querySelector('#import-error').textContent = `가져오지 못했어요. ${error.message}`; }
     return;
@@ -301,8 +324,8 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'confirm-delete') {
-    try { persist(entries.filter(row => row.id !== id)); renderAfterModal(); toast('기록을 삭제했어요.'); }
-    catch { document.querySelector('#delete-error').textContent = '삭제 내용을 저장하지 못했어요. 브라우저 저장소를 확인해 주세요.'; }
+    try { await persist(entries.filter(row => row.id !== id)); renderAfterModal(); toast('기록을 삭제했어요.'); }
+    catch(error) { document.querySelector('#delete-error').textContent = error.message; }
     return;
   }
   render();
@@ -362,9 +385,10 @@ document.addEventListener('change', async event => {
   }
 });
 
-document.addEventListener('submit', event => {
+document.addEventListener('submit', async event => {
   if (event.target.id !== 'entry-form') return;
   event.preventDefault();
+  if (busy) return;
   const form = event.target;
   try {
     const input = Object.fromEntries(new FormData(form));
@@ -372,7 +396,7 @@ document.addEventListener('submit', event => {
     if (form.dataset.id) input.id = form.dataset.id;
     const row = normalizeEntry(input);
     const next = entries.filter(item => item.id !== row.id).concat(row);
-    persist(next);
+    await persist(next);
     state.period = row.date.slice(0, 7);
     state.selectedDay = ''; state.pageNumber = 1;
     renderAfterModal(); toast(form.dataset.id ? '기록을 수정했어요.' : '오늘의 기록이 차곡 쌓였어요.');
@@ -395,10 +419,17 @@ document.addEventListener('keydown', event => {
 
 window.addEventListener('hashchange', () => setPage(location.hash.slice(1)));
 window.addEventListener('storage', event => {
+  if (cloud.connected()) return;
   if (event.key !== DATA_KEY) return;
   try {
     entries = event.newValue ? safeParseBackup(event.newValue).entries : [];
     demo = false; storageError = ''; render(); toast('다른 탭의 기록을 반영했어요.');
   } catch { toast('다른 탭의 기록을 불러오지 못했어요. 새로고침해 주세요.'); }
 });
+let loginError;
+try {
+  const rows=await cloud.callback();
+  if(rows) { entries=rows; demo=false; storageError=''; }
+} catch(error) { loginError=error.message; }
 setPage(location.hash.slice(1) || 'dashboard');
+if(loginError) toast(loginError);

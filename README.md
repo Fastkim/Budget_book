@@ -48,7 +48,19 @@ npm run preview
 
 브라우저·기기·사이트 주소가 다르면 기록도 다릅니다. 예를 들어 로컬 미리보기의 기록이 GitHub Pages로 자동으로 옮겨지지 않습니다. 브라우저 데이터 삭제, 시크릿 모드 종료, 기기 교체 시 기록이 사라질 수 있으니 **데이터 관리에서 JSON 백업**을 주기적으로 내려받으세요. 다른 기기나 주소로 옮길 때에도 JSON 백업을 가져오면 됩니다. CSV는 표 계산 프로그램에서 확인하기 위한 내보내기 형식입니다.
 
-로그인·클라우드 동기화·여러 기기 간 공유는 포함하지 않습니다. 이를 추가하려면 별도의 인증 및 데이터 저장 서비스가 필요합니다. 백업 파일에도 소비·수입 기록이 들어 있으므로 개인 파일로 보관하세요.
+## 선택 기능 · Google 로그인
+
+로그인 전에는 로컬 모드입니다. 데이터 관리에서 Google로 로그인하면 클라우드 전용 내역으로 전환합니다. 기존 내역은 로그인 전에 JSON으로 내보내고 로그인한 뒤 가져오세요. 로그인 상태는 메모리에만 보관합니다. 페이지를 새로 열거나 토큰이 만료되면 다시 로그인하세요. 다른 기기의 변경은 데이터 관리에서 새로 불러옵니다. 충돌 시 다시 불러온 다음 수정하세요.
+
+운영자는 Supabase Auth의 Google 공급자에 웹 OAuth 클라이언트 ID와 비밀 값을 등록하고 Google에 Supabase 콜백 URL을 등록하세요. Supabase의 허용 리디렉션은 https://fastkim.github.io/Budget_book/ 입니다. Google 로그인 후 대시보드에서 본인의 인증된 사용자 UUID를 확인해 SQL Editor에서 아래 쿼리로 한 번만 등록하세요. 등록 전에는 기록을 읽거나 쓸 수 없습니다.
+
+```sql
+insert into public.chagok_books(owner_id)
+select id from auth.users where id = '<본인 UUID>'::uuid and email_confirmed_at is not null
+on conflict do nothing;
+```
+
+ 백업 파일에도 소비·수입 기록이 들어 있으므로 개인 파일로 보관하세요.
 
 ## 구성
 
