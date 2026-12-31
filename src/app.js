@@ -196,6 +196,19 @@ function dataPage() {
 }
 
 function render() {
+  if(mobileTarget && !cloud.connected()) {
+    const label=navItems.find(([id])=>id===mobileTarget)[2];
+    document.title='로그인 · 차곡';
+    document.querySelector('#app').innerHTML=`<main id="main-content" tabindex="-1" class="galaxy-welcome">
+      <section class="panel">
+        <p class="eyebrow">차곡 · ${label}</p>
+        <h1>내 가계부 열기</h1>
+        <p>PC에서 사용한 Google 계정을 선택하면 같은 기록을 볼 수 있어요.</p>
+        <button type="button" class="button primary" data-action="login">Google로 로그인</button>
+        <p>알림 설정으로 돌아가려면 이 창을 닫으세요.</p>
+      </section></main>`;
+    return;
+  }
   const page = navItems.find(item => item[0] === state.page) || navItems[0];
   document.title = `${page[2]} · 차곡`;
   document.querySelector('#app').innerHTML = `${sidebar()}<div class="workspace"><header class="topbar"><div class="topbar-breadcrumb"><span class="mobile-logo">차곡</span><span class="desktop-crumb">나의 가계부</span><span class="breadcrumb-slash">/</span><span>${page[2]}</span></div><div class="topbar-actions"><span class="save-status">${icon('check')}${cloud.connected()?'클라우드에 저장':'이 기기에 저장'}${demo ? ' · 예시 모드' : ''}</span><button class="button primary" data-action="add">${icon('plus')}<span>내역 추가</span></button></div></header><main id="main-content" tabindex="-1">${state.page === 'transactions' ? transactionsPage() : state.page === 'statistics' ? statisticsPage() : state.page === 'data' ? dataPage() : dashboard()}<footer class="main-footer"><span>차곡 <i>·</i> 오늘의 기록이 내일의 여유로.</span><span>MADE FOR YOUR EVERYDAY</span></footer></main></div>`;
@@ -269,7 +282,10 @@ document.addEventListener('click', async event => {
         document.querySelector('#device-secret').value=code;
         toast(code?'연결 코드를 발급했어요. 화면을 나가면 사라져요.':'연결을 해제했어요.');
       }
-      if(action==='login') await cloud.signIn();
+      if(action==='login') {
+        if(mobileTarget) sessionStorage.setItem(targetKey,mobileTarget);
+        await cloud.signIn();
+      }
       if(action==='logout') { try { await cloud.logout(); } finally { location.reload(); } }
       if(action==='reload-cloud') { entries=await cloud.readBook(); render(); toast('클라우드 기록을 불러왔어요.'); }
     } catch(error) { toast(error.message); }
@@ -437,10 +453,26 @@ window.addEventListener('storage', event => {
     demo = false; storageError = ''; render(); toast('다른 탭의 기록을 반영했어요.');
   } catch { toast('다른 탭의 기록을 불러오지 못했어요. 새로고침해 주세요.'); }
 });
+// The Galaxy app opens a browser-managed Custom Tab. Keep only the requested
+// page name across OAuth; never persist access tokens or the cloud ledger.
+const launch = new URLSearchParams(location.search);
+const targetKey = 'chagok.galaxy.target';
+let mobileTarget = launch.get('galaxy');
+try {
+  if (launch.has('code') || launch.has('error')) mobileTarget = sessionStorage.getItem(targetKey);
+  sessionStorage.removeItem(targetKey);
+} catch { /* The login action reports blocked storage. */ }
+if (!navItems.some(([id]) => id === mobileTarget)) mobileTarget = null;
 let loginError;
 try {
   const rows=await cloud.callback();
   if(rows) { entries=rows; demo=false; storageError=''; }
 } catch(error) { loginError=error.message; }
+if(mobileTarget) {
+  const mobileUrl = new URL(location.pathname,location.origin);
+  mobileUrl.searchParams.set('galaxy',mobileTarget);
+  mobileUrl.hash=mobileTarget;
+  history.replaceState(null,'',mobileUrl);
+}
 setPage(location.hash.slice(1) || 'dashboard');
 if(loginError) toast(loginError);

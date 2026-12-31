@@ -525,3 +525,11 @@ select { min-height: 37px; border: 1px solid #e4ddea; border-radius: 6px; backgr
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+#app:has(.galaxy-welcome) { display:block; }
+.galaxy-welcome { display:grid; place-items:center; min-height:90vh; padding:20px; }
+.galaxy-welcome .panel { padding:28px; max-width:420px; }
+.galaxy-welcome h1 { font-size:1.65rem; margin:16px 0; }
+.galaxy-welcome p { line-height:1.65; word-break:keep-all; }
+.galaxy-welcome .button { width:100%; margin:24px 0 16px; min-height:52px; }
+.galaxy-welcome p:last-child { font-size:0.875rem; }
