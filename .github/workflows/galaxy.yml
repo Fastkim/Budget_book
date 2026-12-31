@@ -1,0 +1,38 @@
+name: Galaxy APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/galaxy-apk]
+    paths: ['android/**', '.github/workflows/galaxy.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Build and test
+        working-directory: android
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Verify and package
+        run: |
+          cp android/build/outputs/apk/debug/*.apk Chagok.apk
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --print-certs Chagok.apk
+          sha256sum Chagok.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chagok-Galaxy
+          path: Chagok.apk
+          if-no-files-found: error
+          retention-days: 7
