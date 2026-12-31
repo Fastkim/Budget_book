@@ -18,12 +18,18 @@ public class Main extends Activity {
     void show(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout view=new LinearLayout(this);
         view.setOrientation(LinearLayout.VERTICAL);
         int margin=(int)(20*getResources().getDisplayMetrics().density);
         view.setPadding(margin,margin,margin,margin);
         ScrollView page=new ScrollView(this);
         page.addView(view);
+        if(android.os.Build.VERSION.SDK_INT>=35) page.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            return insets;
+        });
         setContentView(page);
         TextView help=new TextView(this);
         help.setText("차곡 · 거래 알림 기록\n\n알림 접근 권한은 다른 앱의 알림도 볼 수 있는 권한입니다. 아래에서 선택한 은행과 카드 앱만 처리합니다. 알림 원문은 보관하지 않으며 추출한 금액과 분류는 이 휴대폰에 저장됩니다. 연결하면 거래일·금액·분류·유형·기록 ID와 신한체크 가맹점명·시각·취소 여부를 Supabase로 전송합니다.\n신한체크 전액 취소는 30분 내 일치하는 승인이 한 건이면 반영합니다. 슈퍼SOL은 급여가 명시된 입금만 자동 기록해요. 다른 입출금은 아래에서 확인하세요.");
@@ -31,6 +37,7 @@ public class Main extends Activity {
         EditText key=new EditText(this);
         key.setHint("선택 · 차곡 기기 연결 코드");
         key.setInputType(129);
+        key.setSaveEnabled(false);
         view.addView(key);
         Button link=new Button(this);
         link.setText("연결하고 미전송 기록 모두 업로드");
