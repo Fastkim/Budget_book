@@ -19,5 +19,5 @@ for(const page of ['dashboard','statistics','transactions','data']){
  assert.equal(location.hash,'#'+page);
  assert.match(app.innerHTML,/클라우드에 저장/);
  console.log(page,document.title);
- await (await import('../src/cloud.js')).logout();
+ await (await import('../src/cloud.js?v=login1')).logout();
 }

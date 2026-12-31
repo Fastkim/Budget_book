@@ -5,7 +5,22 @@ const apikey = 'sb_publishable_y_egeP9tFY_TiV8GnOFUIQ_aI6GKAjY';
 const redirect = 'https://fastkim.github.io/Budget_book/';
 const key = 'chagok.pkce';
 const base64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-let token, revision;
+let token, revision, expiryTimer, expiresAt;
+let onExpired = () => {};
+export function onExpiry(handler) { onExpired = handler; }
+function reset() {
+  clearTimeout(expiryTimer);
+  token = revision = expiresAt = undefined;
+}
+function expire() {
+  if (!token) return;
+  reset();
+  onExpired();
+}
+function checkExpiry() {
+  if (expiresAt && Date.now() >= expiresAt) expire();
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', checkExpiry);
 export const connected = () => Boolean(token);
 
 export async function signIn() {
@@ -21,6 +36,7 @@ async function request(path, method, body, access) {
   if (access) headers.Authorization = 'Bearer '+access;
   if (method==='PATCH') headers.Prefer='return=representation';
   const response = await fetch(origin+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if (response.status===401 && access && access===token) expire();
   if (!response.ok) throw Error(response.status===401?'인증이 만료됐어요. 다시 로그인하세요.':'클라우드 요청에 실패했어요. 연결과 로그인 설정을 확인하세요.');
   return response.status===204 ? null : response.json();
 }
@@ -35,13 +51,17 @@ export async function readBook(access=token) {
 export async function callback() {
   const code = new URLSearchParams(location.search).get('code');
   const verifier = sessionStorage.getItem(key);
-  if (!code || !verifier) return null;
   sessionStorage.removeItem(key);
-  history.replaceState(null,'',location.pathname+'#data');
+  history.replaceState(null,'',location.pathname);
+  if (!code || !verifier) return null;
   const auth = await request('/auth/v1/token?grant_type=pkce','POST',{auth_code:code,code_verifier:verifier});
   if (!auth.access_token) throw Error('로그인에 실패했어요.');
+  const deadline = auth.expires_at ? auth.expires_at*1000 : Date.now()+(auth.expires_in ?? 3600)*1000;
   const rows = await readBook(auth.access_token);
+  if (!Number.isFinite(deadline) || deadline <= Date.now()) throw Error('다시 로그인해 주세요.');
   token=auth.access_token;
+  expiresAt=deadline;
+  expiryTimer=setTimeout(expire,deadline-Date.now());
   return rows;
 }
 export async function saveBook(entries) {
@@ -52,7 +72,7 @@ export async function saveBook(entries) {
 }
 export async function logout() {
   const access=token;
-  token=null;
+  reset();
   await request('/auth/v1/logout?scope=local','POST',undefined,access);
 }
 

@@ -526,10 +526,54 @@ select { min-height: 37px; border: 1px solid #e4ddea; border-radius: 6px; backgr
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
 
-#app:has(.galaxy-welcome) { display:block; }
-.galaxy-welcome { display:grid; place-items:center; min-height:90vh; padding:20px; }
-.galaxy-welcome .panel { padding:28px; max-width:420px; }
-.galaxy-welcome h1 { font-size:1.65rem; margin:16px 0; }
-.galaxy-welcome p { line-height:1.65; word-break:keep-all; }
-.galaxy-welcome .button { width:100%; margin:24px 0 16px; min-height:52px; }
-.galaxy-welcome p:last-child { font-size:0.875rem; }
+.login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 20px;
+  background: radial-gradient(ellipse at 50% 48%, #efe8f8, var(--paper) 70%);
+}
+.login-card {
+  width: min(100%, 416px);
+  text-align: center;
+  border-radius: 22px;
+  padding: 44px clamp(22px, 6vw, 40px);
+  box-shadow: 0 14px 48px #5032780d;
+}
+.login-card h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.3;
+  letter-spacing: -1.6px;
+}
+.login-card p {
+  color: #665a74;
+  font-size: 15px;
+  line-height: 1.65;
+  margin: 18px 0 0;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.login-card p[role="alert"] { color: #9b3426; }
+.google-signin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 12px;
+  margin-top: 28px;
+  padding: 12px;
+  min-height: 48px;
+  border: 1px solid #747775;
+  border-radius: 24px;
+  background: #fff;
+  color: #1f1f1f;
+  font: 500 14px/20px Roboto, Arial, sans-serif;
+}
+.google-signin:hover { background: #f7f8f9; }
+.google-signin:focus-visible { outline: 3px solid var(--accent-dark); }
